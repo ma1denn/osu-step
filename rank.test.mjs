@@ -31,3 +31,14 @@ test("Full API objects work outside the seed catalog", () => {
   assert.equal(t[0].set, sets[0].id);
   assert.equal(t[0].rate, 1.5);
 });
+test("Hidden choices preserve speed mods and exclude incidental mods", () => {
+  const score = { ...top[0], mods: ["HD", "NC", "DT", "SD", "CL"] };
+  const m = { ...top[0], set: 50 };
+  assert.deepEqual(rank([m], [score], "off")[0].suggested, ["NC"]);
+  assert.deepEqual(rank([m], [score], "both")[0].suggested, ["HD", "NC"]);
+  assert.deepEqual(rank([m], top, "only")[0].suggested, ["HD", "DT"]);
+  assert.deepEqual(
+    rank([m], [{ ...score, mods: ["HD"] }], "off")[0].suggested,
+    [],
+  );
+});

@@ -42,6 +42,7 @@ export function feature(b, s = {}) {
     ratio,
     title: s.title || b.version,
     artist: s.artist,
+    tags: typeof s.tags === "string" ? s.tags : "",
     creator: s.creator,
     version: b.version,
   };
@@ -71,7 +72,7 @@ export function normalize(scores, maps) {
     ];
   });
 }
-export function rank(maps, top) {
+export function rank(maps, top, choice = "both") {
   const played = new Set(top.map((t) => t.set)),
     best = new Map();
   for (const m of maps) {
@@ -79,8 +80,11 @@ export function rank(maps, top) {
     let nearest,
       loss = Infinity;
     for (const t of top) {
-      // Compare both maps under the same mod combination.
+      // Prefer scores already played with the selected visibility setting.
+      const changeHD =
+        choice !== "both" && (choice === "only") !== t.mods.includes("HD");
       const d =
+        (changeHD ? 0.22 : 0) +
         Math.abs(m.stars - t.stars + 0.06) * 0.63 +
         (Math.abs(m.bpm - t.bpm) * t.rate) / 105 +
         Math.abs(Math.log(m.len / t.len)) * 0.25 +
@@ -101,8 +105,19 @@ export function rank(maps, top) {
         ...m,
         loss,
         nearest,
+        suggested: recommendMods(nearest, choice),
         match: Math.round(100 * Math.exp(-loss * 0.45)),
       });
   }
   return [...best.values()].sort((a, b) => a.loss - b.loss);
+}
+
+export function recommendMods(top, choice) {
+  const supported = ["HD", "HR", "EZ", "DT", "NC", "HT", "FL"];
+  const mods = supported.filter((mod) => top.mods.includes(mod));
+  if (mods.includes("NC") && mods.includes("DT"))
+    mods.splice(mods.indexOf("DT"), 1);
+  if (choice === "off") return mods.filter((mod) => mod !== "HD");
+  if (choice === "only" && !mods.includes("HD")) mods.unshift("HD");
+  return mods;
 }

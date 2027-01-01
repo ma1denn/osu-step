@@ -1,0 +1,15 @@
+services:
+  - type: web
+    name: osu-step
+    runtime: node
+    plan: free
+    buildCommand: node --test rank.test.mjs
+    startCommand: node server.mjs
+    healthCheckPath: /healthz
+    envVars:
+      - key: NODE_VERSION
+        value: "24"
+      - key: OSU_CLIENT_ID
+        sync: false
+      - key: OSU_CLIENT_SECRET
+        sync: false

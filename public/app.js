@@ -69,17 +69,81 @@ let maps = [],
   detail = null;
 const packs = new Map();
 const library = () => location.hash === "#library";
+let hd = null;
+const choices = { both: "С HD и без", off: "Только без HD", only: "Только HD" };
+const names = {
+  HD: "Hidden",
+  DT: "Double Time",
+  NC: "Nightcore",
+  HR: "Hard Rock",
+  EZ: "Easy",
+  FL: "Flashlight",
+  HT: "Half Time",
+};
+const modLabel = (m) => m.suggested?.join("+") || "NM";
+function selectHD() {
+  main.innerHTML = `<section class="choice"><h1>Играть с Hidden?</h1>
+ <p>HD скрывает объекты перед нажатием. Выбор можно изменить в ленте.</p>
+ <div>${Object.entries(choices)
+   .map(
+     ([k, label]) =>
+       `<button data-mode="${k}"><strong>${label}</strong><span>${{ both: "Как в твоих топ-скорах", off: "Оставить объекты видимыми", only: "Добавлять HD к каждой карте" }[k]}</span></button>`,
+   )
+   .join("")}</div></section>`;
+  main.querySelectorAll("[data-mode]").forEach(
+    (b) =>
+      (b.onclick = () => {
+        hd = b.dataset.mode;
+        refresh();
+      }),
+  );
+}
+function mapInfo(m) {
+  const mods = m.suggested || [];
+  const rate = mods.some((x) => x === "DT" || x === "NC")
+    ? 1.5
+    : mods.includes("HT")
+      ? 0.75
+      : 1;
+  const tags = [
+    ...new Set([
+      m.style,
+      m.len <= 100 ? "Короткая" : m.len >= 240 ? "Длинная" : "Средняя длина",
+      Math.round(m.ratio * 100) + "% кругов",
+      m.density.toFixed(1) + " об/с",
+      ...String(m.tags || "")
+        .split(/\s+/)
+        .filter(
+          (t) =>
+            /^(anime|rock|electronic|j-pop|pop|j-rock|metal|instrumental|vocaloid|k-pop|hardcore|nightcore|speed|tech|streams|bursts|aim|jumps|dnb|drumstep|dance|trance|remix|piano|japanese|english|russian|korean|opening|ending|soundtrack|touhou|eurobeat|dubstep|edm)$/i.test(
+              t,
+            ) && t.toLowerCase() !== m.style.toLowerCase(),
+        ),
+    ]),
+  ].slice(0, 8);
+  return `<section class="mapinfo">
+ <div class="recommend"><div><small>Рекомендуемые моды</small><div class="modline"><strong>${esc(modLabel(m))}</strong> <span>${mods.length ? mods.map((x) => esc(names[x])).join(" + ") : "Без модов"}</span></div></div>
+ ${rate !== 1 ? `<div class="speed"><small>С модами</small><b>${+(m.bpm * rate).toFixed(1)} BPM · ${time(Math.round(m.len / rate))}</b></div>` : ""}</div>
+ <div class="taglist">${tags.map((t) => `<span>${esc(t)}</span>`).join("")}</div>
+ <div id="pp" aria-live="polite">Рассчитываем PP…</div>
+ </section>`;
+}
 function build() {
   top = normalize(account.scores || [], maps);
   source = "Топ " + account.username;
   key = "library-" + account.uid;
+  const stored = new Map(
+    (read(key + "-extra") || []).map((m) => [m.id, m.suggested]),
+  );
   saved = (read(key) || [])
     .map((id) => maps.find((m) => m.id === id))
-    .filter(Boolean);
+    .filter(Boolean)
+    .map((m) => ({ ...m, suggested: stored.get(m.id) || [] }));
   $("#profile span").textContent = account.username || "Войти";
   refresh();
 }
 function filtered() {
+  if (!hd) return [];
   const { min = 0, max = 15, style = "", bpm = 0, to = 999, q = "" } = filters;
   return rank(
     maps.filter(
@@ -89,12 +153,13 @@ function filtered() {
         m.bpm >= bpm &&
         m.bpm <= to &&
         (!style || style === m.style) &&
-        [m.artist, m.title, m.creator, m.version]
+        [m.artist, m.title, m.creator, m.version, m.tags]
           .join(" ")
           .toLowerCase()
           .includes(q.toLowerCase()),
     ),
     top,
+    hd,
   );
 }
 function refresh() {
@@ -120,6 +185,8 @@ function toggle(m) {
 const current = () => detail || list[idx];
 function render() {
   if (!account.uid) return;
+  clearTimeout(ppTimer);
+  ppRequest?.abort();
   stop();
   document.body.classList.toggle("discover", !library());
   document.body.style.removeProperty("--ambience");
@@ -133,9 +200,15 @@ function render() {
     $("#emptyProfile").onclick = profile;
     return;
   }
+  if (!hd && !detail) return selectHD();
   const m = current();
   main.innerHTML = `<div class="row heading"><div><h1>${detail ? "Из библиотеки" : "Для тебя"}</h1><button class="source" id="source">${esc(source)} · ${top.length} ${top.length === 1 ? "скор" : "в топе"}</button></div>
- <button id="options">${detail ? I("back") + "К списку" : I("filter") + "Фильтры" + (Object.keys(filters).length ? " •" : "")}</button></div>`;
+ <div class="actions">${detail ? "" : `<button id="hd">${choices[hd]}</button>`}<button id="options">${detail ? I("back") + "К списку" : I("filter") + "Фильтры" + (Object.keys(filters).length ? " •" : "")}</button></div></div>`;
+  if ($("#hd"))
+    $("#hd").onclick = () => {
+      hd = null;
+      refresh();
+    };
   if (detail) $("#source").style.display = "none";
   $("#options").onclick = detail
     ? () => {
@@ -160,10 +233,11 @@ function render() {
  <div class="cover">
  <img src="${art(m)}" width="1800" height="500" alt="" fetchpriority="high">
  <div class="row tools">${t ? `<button id="match">${I("match")}${m.match}% совпадения</button>` : "<span></span>"}
- <div class="actions"><button id="sound" class="circle" title="Превью из своего .osz" aria-label="Превью из своего .osz">${I(packs.has(m.set) ? "play" : "music")}</button>${external(m)}</div></div>
- <div class="caption"><div class="badges"><strong>★ ${m.stars.toFixed(2)}</strong><b>${esc(m.version)}</b><span>${m.style}</span></div>
+ <div class="actions">${external(m)}</div></div>
+ <div class="caption"><div class="badges"><strong>★ ${m.stars.toFixed(2)} NM</strong><b>${esc(m.version)}</b></div>
  <h2>${esc(m.title)}</h2><div class="artist">${esc(m.artist)} <em>·</em> <small>маппер ${esc(m.creator)}</small></div></div>
  </div>
+ ${mapInfo(m)}<div class="baseinfo">Базовые параметры</div>
  <div class="bottom"><div class="stats">${[
    ["BPM", +m.bpm.toFixed(1)],
    ["Длина", time(m.len)],
@@ -178,10 +252,11 @@ function render() {
  ${detail ? "" : "<aside></aside>"}`,
   );
   document.body.style.setProperty("--ambience", 'url("' + art(m) + '")');
+  loadPP(m);
   if (!detail) rail();
   $(".cover img").onerror = (e) => (e.target.hidden = true);
   $("#save").onclick = () => toggle(m);
-  $("#sound").onclick = () => preview(m);
+
   $(".cover").onclick = (e) => {
     if (packs.has(m.set) && !e.target.closest("button,a")) preview(m);
   };
@@ -189,7 +264,7 @@ function render() {
     $("#match").onclick = () =>
       show(
         "Почему эта карта?",
-        `<p>Ближайший результат в топе</p><h3>${esc(t.artist)} — ${esc(t.title)} [${esc(t.version)}]</h3><p>${t.stars.toFixed(2)} ★ · ${t.bpm} BPM · ${time(t.len)} · ${t.style} · ${esc(t.mods.join("+") || "NM")}</p><p>Сравниваем базовую сложность, темп, длину, AR, OD, CS, плотность и долю кругов. Для обеих карт предполагаем одинаковые моды. Стиль определяем приблизительно.</p><p>Процент отражает сходство с картой из топа. Шанс получить PP может отличаться.</p>`,
+        `<p>Ближайший результат в топе</p><h3>${esc(t.artist)} — ${esc(t.title)} [${esc(t.version)}]</h3><p>${t.stars.toFixed(2)} ★ · ${t.bpm} BPM · ${time(t.len)} · ${t.style} · ${esc(t.mods.join("+") || "NM")}</p><p>Сравниваем базовую сложность, темп, длину, AR, OD, CS, плотность и долю кругов. Рекомендуем ${esc(modLabel(m))} по ближайшему скору с учётом выбора HD. Звёзды указаны без модов. Стиль определяем приблизительно.</p><p>Процент отражает сходство с картой из топа. Шанс получить PP может отличаться.</p>`,
       );
   if (!detail && list.length > 1) {
     const next = new Image();
@@ -204,7 +279,7 @@ function rail() {
     (_, i) => list[(idx + i + 1) % list.length],
   );
   panel.innerHTML = `<div class="row upcoming"><h2>Дальше</h2><div class="actions"><button id="prev" class="circle" aria-label="Предыдущая карта">${I("up")}</button><button id="next" class="circle" aria-label="Следующая карта">${I("down")}</button></div></div>
- <div class="queue">${queue.map((m, i) => `<button data-jump="${i + 1}"><img width="74" height="62" src="${art(m, "list@2x")}" alt=""><span><b>${esc(m.title)}</b><small>${esc(m.artist)}</small><span class="numbers"><strong>★ ${m.stars.toFixed(2)}</strong> · ${Math.round(m.bpm)} BPM</span></span></button>`).join("") || "<p>Попробуй расширить фильтры</p>"}</div>
+ <div class="queue">${queue.map((m, i) => `<button data-jump="${i + 1}"><img width="74" height="62" src="${art(m, "list@2x")}" alt=""><span><b>${esc(m.title)}</b><small>${esc(m.artist)}</small><span class="numbers"><strong>★ ${m.stars.toFixed(2)}</strong> · ${Math.round(m.bpm)} BPM · ${esc(modLabel(m))}</span></span></button>`).join("") || "<p>Попробуй расширить фильтры</p>"}</div>
  <div class="railfoot"><span>${idx + 1} <em>/</em> ${list.length}</span><span class="hint"><kbd>S</kbd> Сохранить</span></div>`;
   $("#prev").onclick = () => move(-1);
   $("#next").onclick = () => move(1);
@@ -340,7 +415,7 @@ $("#profile").onclick = profile;
 function renderLibrary() {
   main.innerHTML = `<div class="row heading"><h1>Библиотека</h1><div class="actions">${folderButton}<button id="attach">Добавить .osz</button><button class="primary" id="zip" ${saved.length ? "" : "disabled"}>${I("download")}Скачать ZIP</button></div></div>
  ${saved.length ? `<p>Файлы на устройстве · ${saved.filter((m) => packs.has(m.set)).length} из ${saved.length}. Для остальных карт в ZIP будут ссылки.</p>` : '<section class="empty"><h2>Пока нет сохранённых карт</h2><a href="#feed" class="btn primary">Перейти в ленту</a></section>'}
- ${saved.map((m, i) => `<section class="item"><button data-open="${i}"><img width="80" height="58" alt="" src="${art(m, "list")}" loading="lazy"><span>${esc(m.title)}<small>${esc(m.artist)} · ★ ${m.stars.toFixed(2)} · ${esc(m.version)} ${packs.has(m.set) ? " · .osz" : ""}</small></span></button>${external(m)}<button class="circle" data-remove="${i}" aria-label="Убрать из библиотеки">${I("close")}</button></section>`).join("")}`;
+ ${saved.map((m, i) => `<section class="item"><button data-open="${i}"><img width="80" height="58" alt="" src="${art(m, "list")}" loading="lazy"><span>${esc(m.title)}<small>${esc(m.artist)} · ★ ${m.stars.toFixed(2)} · ${esc(m.version)} · ${esc(modLabel(m))} ${packs.has(m.set) ? " · .osz" : ""}</small></span></button>${external(m)}<button class="circle" data-remove="${i}" aria-label="Убрать из библиотеки">${I("close")}</button></section>`).join("")}`;
   connect();
   $("#zip").onclick = download;
   main.querySelectorAll("[data-open]").forEach(
@@ -470,7 +545,6 @@ function stop() {
     audio.pause();
     URL.revokeObjectURL(audio.src);
     audio = null;
-    if ($("#sound")) $("#sound").innerHTML = I("play");
   }
 }
 async function preview(m) {
@@ -502,7 +576,6 @@ async function preview(m) {
     a.play()
       .then(() => {
         if (audio === a) {
-          $("#sound").innerHTML = I("pause");
           audioTimer = setTimeout(stop, 12000);
         }
       })
@@ -579,7 +652,7 @@ function expand(q = "") {
       const old = list.slice(0, idx + 1),
         sets = new Set(old.map((m) => m.set)),
         before = idx;
-      if (!filters.q) {
+      if (hd && !filters.q) {
         const fresh = filtered().filter((m) => !sets.has(m.set));
         list = old.concat(fresh);
         idx = before;
@@ -635,7 +708,7 @@ function landing() {
       "Не удалось войти",
       location.search.includes("setup")
         ? "<p>Укажи Client ID и Client Secret приложения osu! в локальном файле .env, затем повтори вход.</p>"
-        : "<p>Проверь, разрешён ли доступ на osu! и совпадает ли Callback URL с http://127.0.0.1:4173/callback. Затем повтори вход.</p>",
+        : `<p>Проверь, разрешён ли доступ на osu! и совпадает ли Callback URL с ${location.origin}/callback. Затем повтори вход.</p>`,
     );
     history.replaceState(null, "", "/");
   }
@@ -831,3 +904,83 @@ function setupCursor() {
   modal.addEventListener("close", hide);
 }
 setupCursor();
+
+let ppTimer, ppRequest;
+async function getPP(m, custom = {}, signal) {
+  const r = await fetch(
+    "/pp?" +
+      new URLSearchParams({
+        id: m.id,
+        mods: (m.suggested || []).join(""),
+        ...custom,
+      }),
+    { signal },
+  );
+  if (!r.ok)
+    throw Error(
+      r.status === 422
+        ? "Проверь точность, комбо и промахи."
+        : "Расчёт недоступен. Повтори позже.",
+    );
+  return r.json();
+}
+function loadPP(m) {
+  const box = $("#pp");
+  ppRequest = new AbortController();
+  const signal = ppRequest.signal;
+  ppTimer = setTimeout(async () => {
+    try {
+      const info = await getPP(m, {}, signal);
+      if (!box.isConnected) return;
+      box.innerHTML = `<div class="row"><b>FC · ${info.maxCombo}× · ★ ${info.stars.toFixed(2)} ${esc(modLabel(m))}</b><button id="calc">Калькулятор</button></div><div class="ppgrid">${info.fc.map((pp, i) => `<div><small>${[95, 98, 99, 100][i]}%</small><strong>${Math.round(pp)} pp</strong></div>`).join("")}</div>`;
+      $("#calc").onclick = () => calculator(m, info);
+    } catch (e) {
+      if (signal.aborted || !box.isConnected) return;
+      box.innerHTML =
+        '<div class="row">Не удалось рассчитать PP<button id="retry">Повторить</button></div>';
+      $("#retry").onclick = () => {
+        box.textContent = "Рассчитываем PP…";
+        loadPP(m);
+      };
+    }
+  }, 220);
+}
+function calculator(m, info) {
+  show(
+    "Калькулятор PP",
+    `<p>${esc(m.title)} · ${esc(modLabel(m))} · ★ ${info.stars.toFixed(2)}</p>
+ <form id="simulation">
+ <label>Точность, %<input type="number" step="0.01" required min="0" max="100" name="acc" value="99"></label>
+ <div class="row"><label>Комбо из ${info.maxCombo}<input type="number" min="1" max="${info.maxCombo}" step="1" name="combo" required value="${info.maxCombo}"></label>
+ <label>Промахи<input type="number" min="0" step="1" max="${info.objects - 1}" name="misses" required value="0"></label></div>
+ <label>Клиент<select name="client"><option value="stable">osu!stable</option><option value="lazer">osu!lazer</option></select></label>
+ <div class="row"><output aria-live="polite">≈ ${info.pp} pp</output><button class="primary">Рассчитать</button></div></form>
+ <p>Оценка за один скор по rosu-pp. Итог зависит от распределения попаданий и ошибок на слайдерах.</p>`,
+  );
+  const form = $("#simulation"),
+    out = $("output");
+  form.oninput = () => {
+    out.textContent = "—";
+  };
+  form.onsubmit = async (e) => {
+    e.preventDefault();
+    const values = Object.fromEntries(new FormData(form));
+    const misses = Number(values.misses);
+    if (+values.combo > info.maxCombo - misses) {
+      out.textContent = "Уменьши комбо при промахах";
+      return;
+    }
+    if (+values.acc > 100 * (1 - misses / info.objects) + 1e-8) {
+      out.textContent = "Точность слишком высока для такого числа промахов";
+      return;
+    }
+    out.textContent = "Считаем…";
+    try {
+      const result = await getPP(m, values);
+      if (out.textContent === "Считаем…")
+        out.textContent = "≈ " + result.pp + " pp";
+    } catch (err) {
+      out.textContent = err.message;
+    }
+  };
+}

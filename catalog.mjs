@@ -29,11 +29,12 @@ export async function catalog(params) {
     more: data.length === 100,
     sets: data
       .filter((s) => !s.nsfw && s.status === "ranked")
-      .map(({ id, artist, title, creator, beatmaps }) => ({
+      .map(({ id, artist, title, creator, tags, beatmaps }) => ({
         id,
         artist,
         title,
         creator,
+        tags,
         maps: beatmaps
           .filter(
             (b) => b.mode === "osu" && !b.convert && b.status === "ranked",

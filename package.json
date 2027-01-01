@@ -1,0 +1,11 @@
+{
+  "name": "osu-step",
+  "private": true,
+  "engines": {
+    "node": ">=22.9.0"
+  },
+  "scripts": {
+    "start": "node server.mjs",
+    "test": "node --test rank.test.mjs"
+  }
+}

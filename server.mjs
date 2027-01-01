@@ -1,3 +1,4 @@
+import { estimate } from "./performance.mjs";
 import { catalog } from "./catalog.mjs";
 import http from "node:http";
 import { readFile } from "node:fs/promises";
@@ -15,8 +16,10 @@ async function credentials() {
   const client_secret = env.OSU_CLIENT_SECRET || process.env.OSU_CLIENT_SECRET;
   return { client_id, client_secret, enabled: !!(client_id && client_secret) };
 }
-const origin = "http://127.0.0.1:" + PORT,
+const hosted = process.env.PUBLIC_ORIGIN || process.env.RENDER_EXTERNAL_URL;
+const origin = hosted ? new URL(hosted).origin : "http://127.0.0.1:" + PORT,
   redirect_uri = origin + "/callback";
+if (hosted && !origin.startsWith("https://")) throw Error("HTTPS required");
 const sessions = new Map();
 const id = () => randomBytes(32).toString("hex");
 setInterval(() => {
@@ -35,8 +38,14 @@ async function api(path, token) {
   return r.json();
 }
 export const server = http.createServer(async (req, res) => {
-  const url = new URL(req.url, origin),
-    path = url.pathname;
+  if (req.url === "/healthz") return res.end("ok");
+  let url;
+  try {
+    url = new URL(req.url, origin);
+  } catch {
+    return res.writeHead(400).end();
+  }
+  const path = url.pathname;
   if (req.headers.host !== new URL(origin).host || url.origin !== origin)
     return res.writeHead(403).end();
   const sid = req.headers.cookie?.match(/(?:^|; *)sid=([a-f0-9]+)/)?.[1],
@@ -44,7 +53,10 @@ export const server = http.createServer(async (req, res) => {
   const cookie = (v) =>
     res.setHeader(
       "Set-Cookie",
-      "sid=" + v + "; HttpOnly; SameSite=Lax; Path=/; Max-Age=28800",
+      "sid=" +
+        v +
+        "; HttpOnly; SameSite=Lax; Path=/; Max-Age=28800" +
+        (hosted ? "; Secure" : ""),
     );
   const go = (to) => res.writeHead(302, { Location: to }).end();
   res.setHeader("Cache-Control", "no-store");
@@ -120,6 +132,22 @@ export const server = http.createServer(async (req, res) => {
       cookie("");
       return res.end();
     }
+    if (
+      hosted &&
+      ["/catalog", "/pp"].includes(path) &&
+      (!session?.uid || session.until <= Date.now())
+    )
+      return res.writeHead(401).end();
+    if (path === "/pp") {
+      try {
+        const data = await estimate(url.searchParams);
+        return res
+          .writeHead(data ? 200 : 422, { "Content-Type": "application/json" })
+          .end(JSON.stringify(data));
+      } catch {
+        return res.writeHead(503).end();
+      }
+    }
     if (path === "/catalog") {
       try {
         const data = await catalog(url.searchParams);
@@ -163,4 +191,6 @@ export const server = http.createServer(async (req, res) => {
     res.writeHead(500).end();
   }
 });
-server.listen(+PORT, "127.0.0.1", () => console.log(origin));
+server.listen(+PORT, hosted ? "0.0.0.0" : "127.0.0.1", () =>
+  console.log(origin),
+);
