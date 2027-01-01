@@ -1,0 +1,153 @@
+import { catalog } from "./catalog.mjs";
+import http from "node:http";
+import { readFile } from "node:fs/promises";
+import { randomBytes } from "node:crypto";
+const {
+  OSU_CLIENT_ID: client_id,
+  OSU_CLIENT_SECRET: client_secret,
+  PORT = 4173,
+} = process.env;
+const origin = "http://127.0.0.1:" + PORT,
+  redirect_uri = origin + "/callback";
+const enabled = !!(client_id && client_secret),
+  sessions = new Map();
+const id = () => randomBytes(32).toString("hex");
+setInterval(() => {
+  for (const [k, v] of sessions) if (v.until < Date.now()) sessions.delete(k);
+}, 60000).unref();
+async function api(path, token) {
+  const r = await fetch("https://osu.ppy.sh/" + path, {
+    signal: AbortSignal.timeout(15000),
+    headers: {
+      Accept: "application/json",
+      "User-Agent": "Sidestep/1.0",
+      Authorization: "Bearer " + token,
+    },
+  });
+  if (!r.ok) throw Error("osu API " + r.status);
+  return r.json();
+}
+export const server = http.createServer(async (req, res) => {
+  const url = new URL(req.url, origin),
+    path = url.pathname;
+  if (req.headers.host !== new URL(origin).host || url.origin !== origin)
+    return res.writeHead(403).end();
+  const sid = req.headers.cookie?.match(/(?:^|; *)sid=([a-f0-9]+)/)?.[1],
+    session = sessions.get(sid);
+  const cookie = (v) =>
+    res.setHeader(
+      "Set-Cookie",
+      "sid=" + v + "; HttpOnly; SameSite=Lax; Path=/; Max-Age=28800",
+    );
+  const go = (to) => res.writeHead(302, { Location: to }).end();
+  res.setHeader("Cache-Control", "no-store");
+  res.setHeader("Referrer-Policy", "no-referrer");
+  res.setHeader(
+    "Content-Security-Policy",
+    "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' https://assets.ppy.sh; media-src blob:; frame-ancestors 'none'; base-uri 'none'",
+  );
+  try {
+    if (path === "/login" && enabled) {
+      const k = id(),
+        state = id();
+      sessions.set(k, { state, until: Date.now() + 600000 });
+      cookie(k);
+      return go(
+        "https://osu.ppy.sh/oauth/authorize?" +
+          new URLSearchParams({
+            client_id,
+            redirect_uri,
+            response_type: "code",
+            scope: "identify public",
+            state,
+          }),
+      );
+    }
+    if (path === "/callback" && enabled) {
+      if (
+        !session?.state ||
+        session.until < Date.now() ||
+        session.state !== url.searchParams.get("state") ||
+        !url.searchParams.has("code")
+      )
+        return go("/?error=auth");
+      sessions.delete(sid);
+      const r = await fetch("https://osu.ppy.sh/oauth/token", {
+        method: "POST",
+        headers: { Accept: "application/json" },
+        body: new URLSearchParams({
+          client_id,
+          client_secret,
+          redirect_uri,
+          grant_type: "authorization_code",
+          code: url.searchParams.get("code"),
+        }),
+        signal: AbortSignal.timeout(15000),
+      });
+      if (!r.ok) throw Error("token " + r.status);
+      const { access_token: t } = await r.json(),
+        { username, id: uid } = await api("api/v2/me/osu", t);
+      const scores = await api(
+        "api/v2/users/" + uid + "/scores/best?mode=osu&limit=100",
+        t,
+      );
+      const k = id();
+      sessions.set(k, { username, uid, scores, until: Date.now() + 28800000 });
+      cookie(k);
+      return go("/");
+    }
+    if (
+      path === "/logout" &&
+      req.method === "POST" &&
+      req.headers.origin === origin
+    ) {
+      sessions.delete(sid);
+      cookie("");
+      return res.end();
+    }
+    if (path === "/catalog") {
+      try {
+        const data = await catalog(url.searchParams);
+        return res
+          .writeHead(200, { "Content-Type": "application/json" })
+          .end(JSON.stringify(data));
+      } catch {
+        return res.writeHead(503).end();
+      }
+    }
+    if (path === "/profile")
+      return res
+        .writeHead(200, { "Content-Type": "application/json" })
+        .end(
+          JSON.stringify({
+            enabled,
+            ...(session?.uid && session.until > Date.now() ? session : {}),
+          }),
+        );
+    const file = path === "/" ? "index.html" : path.slice(1);
+    if (
+      ![
+        "index.html",
+        "app.js",
+        "style.css",
+        "maps.json",
+        "fflate.js",
+        "rank.mjs",
+      ].includes(file)
+    )
+      return res.writeHead(404).end();
+    const data = await readFile(new URL("./public/" + file, import.meta.url));
+    res.setHeader(
+      "Content-Type",
+      ({ html: "text/html", css: "text/css", json: "application/json" }[
+        file.split(".").pop()
+      ] || "text/javascript") + "; charset=utf-8",
+    );
+    res.end(data);
+  } catch (e) {
+    console.error(e.message);
+    if (path === "/callback") return go("/?error=auth");
+    res.writeHead(500).end();
+  }
+});
+server.listen(+PORT, "127.0.0.1", () => console.log(origin));

@@ -1,0 +1,644 @@
+import { feature, normalize, rank } from "./rank.mjs";
+const $ = (q) => document.querySelector(q),
+  main = $("main"),
+  modal = $("dialog");
+const icons = {
+  feed: "M3 13h3l3-9 5 16 3-10 2 3h3",
+  books: "M4 4v16M9 4v16M14 5l5 15",
+  filter: "M3 7h5m4 0h9M3 17h10m4 0h4M8 5v4h4V5zM13 15v4h4v-4z",
+  save: "M6 4q0-1 1-1h10q1 0 1 1v17l-6-4-6 4z",
+  link: "M14 4h6v6m0-6L10 14m0-9H5q-1 0-1 1v13q0 1 1 1h13q1 0 1-1v-5",
+  up: "m6 15 6-6 6 6",
+  down: "m6 9 6 6 6-6",
+  close: "m6 6 12 12M6 18 18 6",
+  music:
+    "M9 17V6l11-3v12M9 17a3 3 0 1 1-6 0 3 3 0 1 1 6 0m11-2a3 3 0 1 1-6 0 3 3 0 1 1 6 0",
+  download: "M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4",
+  match: "M11 3q0 8-8 9 8 1 8 9 1-8 8-9-7-1-8-9M19 2v5m-2.5-2.5h5",
+  clock: "M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M12 7v5l3 2",
+  check: "m4 12 5 5L20 6",
+  back: "M20 12H4m7-7-7 7 7 7",
+  play: "M6 4v16l13-8z",
+  pause: "M8 5v14m8-14v14",
+};
+const I = (k) =>
+  `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${icons[k]}"/></svg>`;
+document.querySelectorAll("i").forEach((e) => (e.outerHTML = I(e.dataset.i)));
+const esc = (s) =>
+  String(s ?? "").replace(/[&<>"']/g, (c) => "&#" + c.charCodeAt(0) + ";");
+const time = (n) => Math.floor(n / 60) + ":" + String(n % 60).padStart(2, "0");
+const art = (m, size = "cover@2x") =>
+  "https://assets.ppy.sh/beatmaps/" + m.set + "/covers/" + size + ".jpg";
+const url = (m) => "https://osu.ppy.sh/beatmapsets/" + m.set + "#osu/" + m.id;
+const external = (m) =>
+  `<a class="circle" aria-label="Открыть карту в osu!" title="Открыть карту в osu!" target="_blank" rel="noopener" href="${url(m)}">${I("link")}</a>`;
+let timer;
+function toast(s) {
+  clearTimeout(timer);
+  $("#toast").textContent = s;
+  timer = setTimeout(() => ($("#toast").textContent = ""), 3800);
+}
+function show(title, html) {
+  modal.innerHTML = `<div class="row"><h2>${title}</h2><button class="circle" id="close" aria-label="Закрыть">${I("close")}</button></div>${html}`;
+  $("#close").onclick = () => modal.close();
+  modal.showModal();
+}
+const read = (k) => {
+  try {
+    return JSON.parse(localStorage.getItem(k));
+  } catch {
+    return null;
+  }
+};
+const write = (k, v) => {
+  try {
+    localStorage.setItem(k, JSON.stringify(v));
+  } catch {
+    toast("Не удалось сохранить данные в браузере");
+  }
+};
+let maps = [],
+  account = {},
+  top = [],
+  saved = [],
+  list = [],
+  idx = 0,
+  filters = {},
+  key,
+  source,
+  detail = null;
+const packs = new Map();
+const library = () => location.hash === "#library";
+function build() {
+  top = normalize(account.scores || read("import") || [], maps);
+  source = account.username
+    ? "Топ " + account.username
+    : top.length
+      ? "Импортированные скоры"
+      : "Демопрофиль";
+  if (!top.length) {
+    source = "Демопрофиль";
+    top = normalize(
+      [2036365, 263614, 1028954, 352564, 1896894].map((beatmap_id) => ({
+        beatmap_id,
+      })),
+      maps,
+    );
+  }
+  key = "library-" + (account.uid || "local");
+  saved = (read(key) || [])
+    .map((id) => maps.find((m) => m.id === id))
+    .filter(Boolean);
+  $("#profile span").textContent = account.username || "Войти";
+  refresh();
+}
+function filtered() {
+  const { min = 0, max = 15, style = "", bpm = 0, to = 999, q = "" } = filters;
+  return rank(
+    maps.filter(
+      (m) =>
+        m.stars >= min &&
+        m.stars <= max &&
+        m.bpm >= bpm &&
+        m.bpm <= to &&
+        (!style || style === m.style) &&
+        [m.artist, m.title, m.creator, m.version]
+          .join(" ")
+          .toLowerCase()
+          .includes(q.toLowerCase()),
+    ),
+    top,
+  );
+}
+function refresh() {
+  list = filtered();
+  idx = 0;
+  detail = null;
+  render();
+}
+function toggle(m) {
+  const found = saved.some((x) => x.set === m.set);
+  saved = found ? saved.filter((x) => x.set !== m.set) : [m, ...saved];
+  write(
+    key + "-extra",
+    saved.map(({ nearest, loss, match, ...m }) => m),
+  );
+  write(
+    key,
+    saved.map((m) => m.id),
+  );
+  render();
+  toast(found ? "Сет убран из библиотеки" : "Сет добавлен в библиотеку");
+}
+const current = () => detail || list[idx];
+function render() {
+  stop();
+  document.body.classList.toggle("discover", !library());
+  document.body.style.removeProperty("--ambience");
+  $("#count").textContent = saved.length;
+  for (const el of document.querySelectorAll("nav a"))
+    el.classList.toggle("active", el.id === (library() ? "library" : "feed"));
+  if (library() && !detail) return renderLibrary();
+  const m = current();
+  main.innerHTML = `<div class="row heading"><div><h1>${detail ? "Из библиотеки" : "Для тебя"}</h1><button class="source" id="source">${esc(source)} · ${top.length} ${top.length === 1 ? "скор" : "в топе"}</button></div>
+ <button id="options">${detail ? I("back") + "К списку" : I("filter") + "Фильтры" + (Object.keys(filters).length ? " •" : "")}</button></div>`;
+  if (detail) $("#source").style.display = "none";
+  $("#options").onclick = detail
+    ? () => {
+        detail = null;
+        render();
+      }
+    : options;
+  $("#source").onclick = profile;
+  if (!m) {
+    main.insertAdjacentHTML(
+      "beforeend",
+      '<section class="empty"><h2>Нет подходящих карт</h2><button id="reset">Сбросить фильтры</button></section>',
+    );
+    $("#reset").onclick = reset;
+    return;
+  }
+  const has = saved.some((x) => x.set === m.set),
+    t = m.nearest;
+  main.insertAdjacentHTML(
+    "beforeend",
+    `<article>
+ <div class="cover">
+ <img src="${art(m)}" width="1800" height="500" alt="" fetchpriority="high">
+ <div class="row tools">${t ? `<button id="match">${I("match")}${m.match}% совпадения</button>` : "<span></span>"}
+ <div class="actions"><button id="sound" class="circle" title="Превью из своего .osz" aria-label="Превью из своего .osz">${I(packs.has(m.set) ? "play" : "music")}</button>${external(m)}</div></div>
+ <div class="caption"><div class="badges"><strong>★ ${m.stars.toFixed(2)}</strong><b>${esc(m.version)}</b><span>${m.style}</span></div>
+ <h2>${esc(m.title)}</h2><div class="artist">${esc(m.artist)} <em>·</em> <small>маппер ${esc(m.creator)}</small></div></div>
+ </div>
+ <div class="bottom"><div class="stats">${[
+   ["BPM", +m.bpm.toFixed(1)],
+   ["Длина", time(m.len)],
+   ["AR", m.ar],
+   ["OD", m.od],
+   ["CS", m.cs],
+   ["HP", m.hp],
+ ]
+   .map(([k, v]) => `<div><small>${k}</small><b>${v}</b></div>`)
+   .join("")}</div>
+ <button id="save" class="${has ? "saved" : "primary"}">${I(has ? "check" : "save")}${has ? "В библиотеке" : "Сохранить"}</button></div></article>
+ ${detail ? "" : "<aside></aside>"}`,
+  );
+  document.body.style.setProperty("--ambience", 'url("' + art(m) + '")');
+  if (!detail) rail();
+  $(".cover img").onerror = (e) => (e.target.hidden = true);
+  $("#save").onclick = () => toggle(m);
+  $("#sound").onclick = () => preview(m);
+  $(".cover").onclick = (e) => {
+    if (packs.has(m.set) && !e.target.closest("button,a")) preview(m);
+  };
+  if (t)
+    $("#match").onclick = () =>
+      show(
+        "Почему эта карта?",
+        `<p>Ближайший результат в топе</p><h3>${esc(t.artist)} — ${esc(t.title)} [${esc(t.version)}]</h3><p>${t.stars.toFixed(2)} ★ · ${t.bpm} BPM · ${time(t.len)} · ${t.style} · ${esc(t.mods.join("+") || "NM")}</p><p>Сравниваем базовую сложность, темп, длину, AR, OD, CS, плотность и долю кругов. Для обеих карт предполагаем одинаковые моды. Стиль определяем приблизительно.</p><p>Процент отражает сходство с картой из топа. Шанс получить PP может отличаться.</p>`,
+      );
+  if (!detail && list.length > 1) {
+    const next = new Image();
+    next.src = art(list[(idx + 1) % list.length]);
+  }
+}
+function rail() {
+  const panel = $("aside");
+  if (!panel) return;
+  const queue = Array.from(
+    { length: Math.min(5, list.length - 1) },
+    (_, i) => list[(idx + i + 1) % list.length],
+  );
+  panel.innerHTML = `<div class="row upcoming"><h2>Дальше</h2><div class="actions"><button id="prev" class="circle" aria-label="Предыдущая карта">${I("up")}</button><button id="next" class="circle" aria-label="Следующая карта">${I("down")}</button></div></div>
+ <div class="queue">${queue.map((m, i) => `<button data-jump="${i + 1}"><img width="74" height="62" src="${art(m, "list@2x")}" alt=""><span><b>${esc(m.title)}</b><small>${esc(m.artist)}</small><span class="numbers"><strong>★ ${m.stars.toFixed(2)}</strong> · ${Math.round(m.bpm)} BPM</span></span></button>`).join("") || "<p>Попробуй расширить фильтры</p>"}</div>
+ <div class="railfoot"><span>${idx + 1} <em>/</em> ${list.length}</span><span class="hint"><kbd>S</kbd> Сохранить</span></div>`;
+  $("#prev").onclick = () => move(-1);
+  $("#next").onclick = () => move(1);
+  panel
+    .querySelectorAll("[data-jump]")
+    .forEach((b) => (b.onclick = () => move(+b.dataset.jump)));
+}
+function move(n) {
+  if (library() || !list.length || modal.open) return;
+  idx = (idx + n + list.length) % list.length;
+  render();
+  if (!filters.q && (idx % 10 === 8 || idx === list.length - 1 || n > 1))
+    expand();
+  if (!matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    const dir = Math.sign(n);
+    $("article").animate(
+      [
+        {
+          opacity: 0.5,
+          transform:
+            "perspective(1100px) translateY(" +
+            dir * 32 +
+            "px) rotateX(" +
+            dir * -7 +
+            "deg) scale(.978)",
+        },
+        {
+          opacity: 1,
+          transform: "perspective(1100px) translateY(0) rotateX(0) scale(1)",
+        },
+      ],
+      { duration: 390, easing: "cubic-bezier(.16,1,.3,1)" },
+    );
+    $(".caption").animate(
+      [
+        { opacity: 0, transform: "translateY(14px)" },
+        { opacity: 1, transform: "none" },
+      ],
+      { duration: 360, easing: "ease-out" },
+    );
+  }
+}
+let last = 0,
+  start;
+main.addEventListener(
+  "wheel",
+  (e) => {
+    if (
+      (window.innerHeight <
+        ($("article")?.getBoundingClientRect().bottom || 0) - 2 &&
+        e.deltaY > 0) ||
+      Math.abs(e.deltaY) < 9
+    )
+      return;
+    const now = performance.now();
+    if (now - last > 320) move(Math.sign(e.deltaY));
+    last = now;
+  },
+  { passive: true },
+);
+main.ontouchstart = (e) => {
+  start = e.target.closest("article") ? e.touches[0].clientY : NaN;
+};
+main.ontouchend = (e) => {
+  const dy = start - e.changedTouches[0].clientY;
+  if (Math.abs(dy) > 58) move(Math.sign(dy));
+};
+document.onkeydown = (e) => {
+  if (modal.open || library() || e.metaKey || e.ctrlKey || e.altKey) return;
+  if (["ArrowDown", "ArrowUp"].includes(e.key)) {
+    e.preventDefault();
+    move(e.key === "ArrowDown" ? 1 : -1);
+  }
+  if (e.code === "KeyS" && !e.repeat && current()) toggle(current());
+};
+window.onhashchange = () => {
+  detail = null;
+  render();
+};
+function reset() {
+  filters = {};
+  modal.close();
+  refresh();
+}
+function options() {
+  show(
+    "Фильтры",
+    `<form><label>Поиск<input type="search" name="q" placeholder="Исполнитель, название, маппер…" value="${esc(filters.q)}"></label>
+ <label>Стиль<select name="style"><option value="">Все стили</option>${["Aim", "Jumps", "Streams", "Speed", "Sliders"].map((s) => `<option ${filters.style === s ? "selected" : ""}>${s}</option>`).join("")}</select></label>
+ ${[
+   ["Сложность ★", "min", "max", 15],
+   ["BPM", "bpm", "to", 999],
+ ]
+   .map(
+     ([label, a, b, max]) =>
+       `<div class="row"><label>${label} от<input type="number" step="any" min="0" max="${max}" name="${a}" value="${filters[a] ?? 0}"></label><label>до<input type="number" step="any" min="0" max="${max}" name="${b}" value="${filters[b] ?? max}"></label></div>`,
+   )
+   .join("")}
+ <div class="row"><button type="button" id="reset">Сбросить</button><button class="primary">Применить</button></div></form>`,
+  );
+  $("#reset").onclick = reset;
+  $("form").onsubmit = (e) => {
+    e.preventDefault();
+    filters = Object.fromEntries(new FormData(e.target));
+    modal.close();
+    refresh();
+    if (filters.q) {
+      toast("Ищем в каталоге…");
+      expand(filters.q);
+    } else expand();
+  };
+}
+const folderButton = '<button id="folder">Папка Songs</button>';
+function connect() {
+  $("#folder").onclick = () => $("#songs").click();
+  $("#attach").onclick = () => $("#files").click();
+}
+function profile() {
+  show(
+    "Профиль",
+    `<p>${esc(source)} · ${top.length} результатов · osu!standard</p>
+ ${account.uid ? '<button id="logout">Выйти</button>' : account.enabled ? '<a class="btn primary" href="/login">Войти через osu!</a>' : "<p>Для входа через osu! укажи OSU_CLIENT_ID и OSU_CLIENT_SECRET в .env и перезапусти сервер. До подключения можно импортировать топ в JSON.</p>"}
+ ${!account.uid ? '<button id="import">Импорт топ-скоров (.json)</button>' + (read("import") ? '<button id="demo">Вернуть демопрофиль</button>' : "") : ""}
+ <p>В каталоге сейчас ${maps.length.toLocaleString("ru")} сложностей. Библиотека хранится в этом браузере.</p><button id="attach">Подключить файлы .osz</button>${folderButton}`,
+  );
+  connect();
+  if ($("#import")) $("#import").onclick = () => $("#scores").click();
+  if ($("#demo"))
+    $("#demo").onclick = () => {
+      localStorage.removeItem("import");
+      modal.close();
+      build();
+    };
+  if ($("#logout"))
+    $("#logout").onclick = async () => {
+      await fetch("/logout", { method: "POST" });
+      location.reload();
+    };
+}
+$("#profile").onclick = profile;
+$("#scores").onchange = async (e) => {
+  try {
+    const scores = JSON.parse(await e.target.files[0].text());
+    if (!Array.isArray(scores) || !normalize(scores, maps).length)
+      throw Error();
+    write("import", scores.slice(0, 100));
+    modal.close();
+    build();
+    toast("Рекомендации обновлены");
+  } catch {
+    show(
+      "Не удалось прочитать топ",
+      "<p>Выбери массив результатов osu! API v2 с полями beatmap и beatmapset или массив объектов с beatmap_id из каталога.</p>",
+    );
+  }
+  e.target.value = "";
+};
+function renderLibrary() {
+  main.innerHTML = `<div class="row heading"><h1>Библиотека</h1><div class="actions">${folderButton}<button id="attach">Добавить .osz</button><button class="primary" id="zip" ${saved.length ? "" : "disabled"}>${I("download")}Скачать ZIP</button></div></div>
+ ${saved.length ? `<p>Файлы на устройстве · ${saved.filter((m) => packs.has(m.set)).length} из ${saved.length}. Для остальных карт в ZIP будут ссылки.</p>` : '<section class="empty"><h2>Пока нет сохранённых карт</h2><a href="#feed" class="btn primary">Перейти в ленту</a></section>'}
+ ${saved.map((m, i) => `<section class="item"><button data-open="${i}"><img width="80" height="58" alt="" src="${art(m, "list")}" loading="lazy"><span>${esc(m.title)}<small>${esc(m.artist)} · ★ ${m.stars.toFixed(2)} · ${esc(m.version)} ${packs.has(m.set) ? " · .osz" : ""}</small></span></button>${external(m)}<button class="circle" data-remove="${i}" aria-label="Убрать из библиотеки">${I("close")}</button></section>`).join("")}`;
+  connect();
+  $("#zip").onclick = download;
+  main.querySelectorAll("[data-open]").forEach(
+    (b) =>
+      (b.onclick = () => {
+        detail = saved[b.dataset.open];
+        render();
+      }),
+  );
+  main.querySelectorAll("[data-remove]").forEach(
+    (b) =>
+      (b.onclick = () => {
+        const m = saved[b.dataset.remove];
+        show(
+          "Убрать из библиотеки?",
+          `<p>${esc(m.title)}</p><button id="remove">Убрать</button>`,
+        );
+        $("#remove").onclick = () => {
+          modal.close();
+          toggle(m);
+        };
+      }),
+  );
+}
+async function download() {
+  const btn = $("#zip");
+  btn.disabled = true;
+  btn.textContent = "Собираем…";
+  try {
+    const items = saved.slice(),
+      files = {
+        "maps.txt": fflate.strToU8(
+          items
+            .map(
+              (m) =>
+                m.artist + " — " + m.title + " [" + m.version + "]\n" + url(m),
+            )
+            .join("\n\n"),
+        ),
+      };
+    let size = 0;
+    for (const m of items)
+      if (packs.has(m.set)) {
+        const pack = packs.get(m.set);
+        size += pack.size;
+        if (size > 600e6)
+          throw Error("Для ZIP больше 600 МБ выбери меньше файлов");
+        files[m.set + ".osz"] = await packBytes(pack);
+      }
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(
+      new Blob([fflate.zipSync(files, { level: 0 })], {
+        type: "application/zip",
+      }),
+    );
+    a.download = "sidestep.zip";
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 30000);
+  } catch (e) {
+    toast(e.message);
+  } finally {
+    btn.textContent = "Скачать ZIP";
+    btn.disabled = false;
+  }
+}
+async function packBytes(pack) {
+  if (pack.file) return new Uint8Array(await pack.file.arrayBuffer());
+  const entries = Object.create(null);
+  for (const [path, file] of pack.entries) {
+    if (
+      !path.split("/").some((s) => s.startsWith(".") || s === "__proto__") &&
+      /\.(?:osu|osb|mp3|wav|ogg|jpg|jpeg|png|gif|mp4|avi|flv|webm|m4v|mov|bmp)$/i.test(
+        path,
+      )
+    )
+      entries[path] = new Uint8Array(await file.arrayBuffer());
+  }
+  return fflate.zipSync(entries, { level: 0 });
+}
+function metadata(txt) {
+  const set = Number(txt.match(/^BeatmapSetID:[ \t]*(\d+)/im)?.[1]);
+  const name = txt.match(/^AudioFilename:[ \t]*(.+)/im)?.[1].trim();
+  const at =
+    Math.max(0, +txt.match(/^PreviewTime:[ \t]*(-?\d+)/im)?.[1] || 0) / 1000;
+  return { set, name, at };
+}
+$("#songs").onchange = async (e) => {
+  const folders = new Map();
+  for (const f of e.target.files) {
+    const parts = f.webkitRelativePath.split("/");
+    if (parts.length < 3) continue;
+    const folder = parts[1];
+    if (!folders.has(folder)) folders.set(folder, new Map());
+    folders.get(folder).set(parts.slice(2).join("/"), f);
+  }
+  e.target.value = "";
+  modal.close();
+  toast("Читаем папку Songs…");
+  let count = 0;
+  const pending = [...folders.values()];
+  async function scan() {
+    while (pending.length) {
+      const entries = pending.pop();
+      const osu = [...entries.values()].find((f) => /\.osu$/i.test(f.name));
+      if (!osu) continue;
+      try {
+        const { set, name, at } = metadata(await osu.slice(0, 32000).text());
+        if (!set || !name) continue;
+        const track = [...entries].find(
+          ([path]) => path.toLowerCase() === name.toLowerCase(),
+        )?.[1];
+        if (!track) continue;
+        const size = [...entries.values()].reduce((s, f) => s + f.size, 0);
+        packs.set(set, { entries, track, name, at, size });
+        count++;
+      } catch {}
+    }
+  }
+  await Promise.all(Array.from({ length: 6 }, scan));
+  render();
+  toast("Подключено сетов · " + count);
+};
+let audio, audioTimer;
+function stop() {
+  clearTimeout(audioTimer);
+  if (audio) {
+    audio.pause();
+    URL.revokeObjectURL(audio.src);
+    audio = null;
+    if ($("#sound")) $("#sound").innerHTML = I("play");
+  }
+}
+async function preview(m) {
+  if (audio) return stop();
+  const p = packs.get(m.set);
+  if (!p) {
+    show(
+      "Превью карты",
+      `<p>Выбери свой файл .osz для «${esc(m.title)}». Музыка останется на устройстве. После закрытия вкладки файлы нужно подключить заново.</p><button class="primary" id="attach">Выбрать .osz</button>${folderButton}`,
+    );
+    connect();
+    return;
+  }
+  try {
+    const bytes =
+      p.track ||
+      fflate.unzipSync(await packBytes(p), {
+        filter: (f) => f.name === p.name && f.originalSize < 60e6,
+      })[p.name];
+    if (!bytes) throw Error();
+    if (m !== current() || audio) return;
+    const a = (audio = new Audio(
+      URL.createObjectURL(p.track || new Blob([bytes])),
+    ));
+    a.onloadedmetadata = () => {
+      if (audio === a) a.currentTime = p.at < a.duration ? p.at : 0;
+    };
+    a.onended = stop;
+    a.play()
+      .then(() => {
+        if (audio === a) {
+          $("#sound").innerHTML = I("pause");
+          audioTimer = setTimeout(stop, 12000);
+        }
+      })
+      .catch(() => {
+        if (audio === a) {
+          stop();
+          toast("Не удалось воспроизвести аудио");
+        }
+      });
+  } catch {
+    toast("Аудиофайл не найден");
+  }
+}
+$("#files").onchange = async (e) => {
+  let n = 0;
+  for (const file of e.target.files)
+    try {
+      if (file.size > 150e6) continue;
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      let name,
+        at = 0,
+        set,
+        budget = 12e6;
+      const files = fflate.unzipSync(bytes, {
+        filter: (f) => /\.osu$/i.test(f.name) && (budget -= f.originalSize) > 0,
+      });
+      for (const data of Object.values(files)) {
+        const txt = fflate.strFromU8(data);
+        ({ set, name, at } = metadata(txt));
+        if (set && name) break;
+      }
+      if (set && name) {
+        packs.set(set, { file, size: file.size, name, at });
+        n++;
+      }
+    } catch {}
+  e.target.value = "";
+  modal.close();
+  render();
+  toast("Подключено сетов · " + n);
+};
+let offset = 600,
+  more = true,
+  queue = Promise.resolve(),
+  lastRequest = 0;
+const unpack = (sets) =>
+  sets.flatMap((s) => s.maps.map((b) => feature(b, s))).filter(Boolean);
+function expand(q = "") {
+  queue = queue.then(async () => {
+    if (!q && !more) return;
+    await new Promise((resolve) =>
+      setTimeout(resolve, Math.max(0, lastRequest + 1100 - Date.now())),
+    );
+    if (q && filters.q !== q) return;
+    lastRequest = Date.now();
+    try {
+      const r = await fetch(
+        "/catalog?" + new URLSearchParams({ offset: q ? 0 : offset, q }),
+      );
+      if (!r.ok) throw Error();
+      const data = await r.json(),
+        seen = new Set(maps.map((m) => m.id));
+      maps.push(...unpack(data.sets).filter((m) => !seen.has(m.id)));
+      if (!q) {
+        offset += 100;
+        more = data.more;
+      }
+      if (q && filters.q === q) {
+        toast("Поиск завершён");
+        if (!library()) refresh();
+        else list = filtered();
+        return;
+      }
+      const old = list.slice(0, idx + 1),
+        sets = new Set(old.map((m) => m.set)),
+        before = idx;
+      if (!filters.q) {
+        const fresh = filtered().filter((m) => !sets.has(m.set));
+        list = old.concat(fresh);
+        idx = before;
+        if (!old.length && list.length && !library()) render();
+        if (!library() && list.length) rail();
+      }
+    } catch {
+      if (q) toast("Каталог недоступен. Поиск по загруженным картам");
+    }
+  });
+}
+async function init() {
+  const [sets, p] = await Promise.all([
+    fetch("/maps.json").then((r) => r.json()),
+    fetch("/profile").then((r) => r.json()),
+  ]);
+  account = p;
+  maps = unpack(sets);
+  for (const m of read("library-" + (p.uid || "local") + "-extra") || [])
+    if (!maps.some((x) => x.id === m.id) && Number.isSafeInteger(m.set))
+      maps.push(m);
+  build();
+  if (location.search.includes("error=auth")) {
+    toast("Вход не удался. Проверь настройки osu!");
+    history.replaceState(null, "", "/");
+  }
+  setTimeout(() => expand(), 1600);
+}
+init().catch(
+  () => (main.textContent = "Не удалось загрузить каталог. Обнови страницу."),
+);
