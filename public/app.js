@@ -620,8 +620,8 @@ function landing() {
   $(".brand").href = "/";
   main.innerHTML = `<canvas aria-hidden="true"></canvas>
   <div class="intro">
-  <h1>Карты в твоём ритме</h1>
-  <p>osu!step найдёт карты osu! по твоим лучшим скорам. <br>Учтём темп, сложность и стиль игры.</p>
+  <h1>Усовершенствованный поиск карт</h1>
+  <p>osu!step найдёт карты osu! по твоим лучшим скорам.</p>
   <div class="entry"><a class="signin" href="/login">Войти через osu! <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg></a>
   <button id="about">Как это работает?</button></div></div>
   <button id="motion" class="circle" aria-label="Остановить анимацию"></button>`;
@@ -639,175 +639,195 @@ function landing() {
     );
     history.replaceState(null, "", "/");
   }
-  ascii();
+  atmosphere();
 }
 
-// Static glyphs are rasterized on resize. Only the moving trail is redrawn.
-function ascii() {
-  const canvas = $("canvas"),
-    ctx = canvas.getContext("2d"),
-    base = document.createElement("canvas"),
-    g = base.getContext("2d");
-  const reduce = matchMedia("(prefers-reduced-motion: reduce)");
+const reduced = matchMedia("(prefers-reduced-motion: reduce)");
+let still = reduced.matches;
+function atmosphere() {
+  const c = $(".guest main canvas"),
+    g = c.getContext("2d", { alpha: false });
   let w,
     h,
-    pixel,
-    step,
-    paused = reduce.matches,
-    frame = 0,
-    last,
-    points = [];
-  const hash = (x, y) => {
-    const a = Math.sin(x * 12.98 + y * 78.23) * 43758;
-    return a - Math.floor(a);
-  };
-  const chars = "..:;=+*x#%@";
+    frame,
+    last = 0,
+    phase = 0;
   function resize() {
-    w = innerWidth;
-    h = innerHeight;
-    pixel = Math.min(devicePixelRatio, 2);
-    step = w < 650 ? 7 : 9;
-    for (const c of [canvas, base]) {
-      c.width = w * pixel;
-      c.height = h * pixel;
-    }
-    g.scale(pixel, pixel);
-    g.textAlign = "center";
-    g.textBaseline = "middle";
-    g.font = "bold " + (step + 1) + "px monospace";
-    const mobile = w < 680;
-    for (let y = 0; y < h; y += step)
-      for (let x = 0; x < w; x += step) {
-        const u = x / w,
-          v = y / h,
-          r = hash(x, y);
-        const wave =
-          0.82 +
-          0.098 * Math.sin(u * 6.4 - 1.6) +
-          0.05 * Math.sin(u * 11 + 1.5);
-        const z = v - wave + 0.026 * Math.sin(16 * u + v * 15);
-        const ridge = Math.sin(58 * z + 6 * Math.cos(6 * u + z * 4));
-        const body = Math.exp(
-          -Math.pow(z / (0.11 + 0.06 * Math.cos(10 * u)), 2),
-        );
-        const mist = 0.28 * Math.exp(-Math.pow((z - 0.13) / 0.24, 2));
-        const d = (body * (0.59 + 0.24 * ridge) + mist) * (0.52 + 0.65 * r);
-        if (d < 0.055 || v < 0.51) continue;
-        g.fillStyle =
-          u + 0.13 * ridge > 0.68
-            ? "#9663fa"
-            : u + 0.12 * ridge < 0.24
-              ? "#fe7096"
-              : "#fa3987";
-        g.globalAlpha = Math.min(0.99, d * 1.3);
-        g.fillText(chars[Math.min(chars.length - 1, Math.floor(d * 10))], x, y);
-      }
-    g.globalAlpha = 1;
-    const rad = Math.min(mobile ? 24 : 44, w * 0.037 + 9, h * 0.054);
-    function circle(x, y, n, color) {
-      g.save();
-      g.translate(w * x, h * y);
-      for (const [size, alpha] of [
-        [1.38, 0.45],
-        [1, 1],
-        [0.89, 1],
-      ]) {
-        g.beginPath();
-        g.arc(0, 0, rad * size, 0, Math.PI * 2);
-        g.globalAlpha = alpha;
-        g.strokeStyle = color;
-        g.lineWidth = size === 1 ? 2 : 1;
-        g.stroke();
-        if (size === 1) {
-          g.fillStyle = "#fff";
-          g.fill();
-        }
-        if (size === 0.89) {
-          g.fillStyle = color;
-          g.fill();
-        }
-      }
-      g.fillStyle = "#fff";
-      g.font = "500 " + rad + "px -apple-system, sans-serif";
-      g.fillText(n, 0, 1);
-      g.restore();
-    }
-    circle(0.13, 0.695, "1", "#ff639c");
-    circle(0.43, 0.84, "2", "#ee519c");
-    circle(0.82, 0.66, "3", "#a475f4");
+    const scale = Math.min(devicePixelRatio, 1.5, 2200 / innerWidth);
+    w = c.width = Math.round(innerWidth * scale);
+    h = c.height = Math.round(innerHeight * scale);
     paint();
   }
   function paint() {
-    ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.globalAlpha = 1;
-    ctx.clearRect(0, 0, canvas.width, canvas.height);
-    ctx.drawImage(base, 0, 0);
-  }
-  function tick(t) {
-    frame = 0;
-    paint();
-    if (paused) return;
-    ctx.scale(pixel, pixel);
-    ctx.textAlign = "center";
-    ctx.font = "bold " + (step + 3) + "px monospace";
-    points = points.filter((p) => t - p.t < 770);
-    for (const p of points) {
-      const age = Math.max(0, (t - p.t) / 770);
-      ctx.fillStyle = p.r > 0.68 ? "#8351f9" : "#ff247f";
-      ctx.globalAlpha = (1 - age) ** 1.5;
-      ctx.fillText(
-        chars[Math.floor((1 - age) * 8 + p.r * 2)],
-        p.x,
-        p.y - age * age * 32,
-      );
+    const t = phase;
+    const sky = g.createLinearGradient(w * 0.15, 0, w * 0.8, h);
+    sky.addColorStop(0, "#94aec3");
+    sky.addColorStop(0.48, "#bab9c9");
+    sky.addColorStop(1, "#a09dbc");
+    g.fillStyle = sky;
+    g.fillRect(0, 0, w, h);
+    function bloom(x, y, rx, ry, rgb) {
+      g.save();
+      g.translate(w * x, h * y);
+      g.scale(w * rx, h * ry);
+      const grad = g.createRadialGradient(0, 0, 0, 0, 0, 1);
+      grad.addColorStop(0, "rgba(" + rgb + ",.85)");
+      grad.addColorStop(1, "rgba(" + rgb + ",0)");
+      g.fillStyle = grad;
+      g.fillRect(-1, -1, 2, 2);
+      g.restore();
     }
-    if (points.length) frame = requestAnimationFrame(tick);
+    bloom(0.8 + 0.15 * Math.sin(t * 0.6), 0.2, 0.6, 0.77, "217,175,185");
+    bloom(0.26, 0.26 + 0.1 * Math.sin(t), 0.57, 0.58, "174,202,206");
+    bloom(0.5, 0.4, 0.46, 0.49, "202,201,211");
+    // Fine, drifting contour lines share a continuous curved envelope.
+    function silk(layer) {
+      const upper = layer === 2;
+      const count = upper ? 54 : 100;
+      for (let j = 0; j < count; j++) {
+        const f = j / count,
+          a = t * 0.66 + layer * 2.35;
+        const left = upper
+          ? -0.18 + f * 0.42
+          : 0.48 + layer * 0.21 + f * 0.46 + 0.085 * Math.cos(a);
+        const right = upper
+          ? 0.2 - f * 0.38
+          : 0.5 - layer * 0.17 + f * 0.61 + 0.09 * Math.sin(a);
+        const mid = upper ? 0.05 : 1.04;
+        g.beginPath();
+        g.moveTo(-0.04 * w, left * h);
+        g.bezierCurveTo(
+          w * (0.27 + 0.14 * Math.sin(a)),
+          h * (mid + 0.24 * Math.cos(f * 3 + a * 0.7)),
+          w * (0.66 + 0.16 * Math.cos(a * 0.7)),
+          h * (mid - 0.23 * Math.sin(a + f * 3)),
+          w * 1.04,
+          h * right,
+        );
+        const intensity = Math.pow(Math.sin(Math.PI * f), 1.2);
+        g.lineWidth = Math.max(1, h / 900);
+        g.strokeStyle =
+          "rgba(236,238,251," + intensity * (upper ? 0.12 : 0.235) + ")";
+        g.stroke();
+      }
+    }
+    silk(2);
+    bloom(0.26 + 0.17 * Math.sin(t * 0.59), 0.96, 0.6, 0.37, "121,140,175");
+    bloom(0.72, 0.86 + 0.13 * Math.cos(t * 0.8), 0.42, 0.34, "205,160,184");
+    silk(0);
+    silk(1);
   }
-  function trail(e) {
-    if (paused || modal.open) return;
+  function loop(now) {
+    if (now - last > 40) {
+      phase += Math.min(60, now - last) * 0.00044;
+      last = now;
+      paint();
+    }
+    if (!still) frame = requestAnimationFrame(loop);
+  }
+  function sync() {
+    cancelAnimationFrame(frame);
+    const b = $("#motion");
+    b.innerHTML = I(still ? "play" : "pause");
+    b.setAttribute(
+      "aria-label",
+      still ? "Включить анимацию" : "Остановить анимацию",
+    );
+    if (!still) frame = requestAnimationFrame(loop);
+  }
+  $("#motion").onclick = () => {
+    still = !still;
+    sync();
+  };
+  reduced.addEventListener("change", () => {
+    still = reduced.matches;
+    sync();
+  });
+  window.addEventListener("resize", resize);
+  resize();
+  sync();
+}
+function setupCursor() {
+  const pointer = document.createElement("div");
+  pointer.className = "pointer";
+  pointer.setAttribute("aria-hidden", "true");
+  const dots = Array.from({ length: 36 }, () =>
+    pointer.appendChild(document.createElement("i")),
+  );
+  const head = pointer.appendChild(document.createElement("b"));
+  document.body.append(pointer);
+  let positions = [],
+    frame = 0,
+    last;
+  function hide() {
+    pointer.hidden = true;
+    positions = [];
+    last = null;
+    document.documentElement.classList.remove("aim");
+    head.classList.remove("pressed");
+  }
+  function draw(now) {
+    frame = 0;
+    positions = positions.filter((p) => now - p.t < 145);
+    for (let i = 0; i < dots.length; i++) {
+      const d = dots[i],
+        p = positions[positions.length - i - 1];
+      if (!p) {
+        d.style.opacity = 0;
+        continue;
+      }
+      const strength =
+        Math.max(0, Math.min(1, 1 - (now - p.t) / 145)) * (1 - i / dots.length);
+      d.style.transform =
+        "translate3d(" +
+        p.x +
+        "px," +
+        p.y +
+        "px,0) scale(" +
+        (0.45 + strength * 0.6) +
+        ")";
+      d.style.opacity = strength * 0.64;
+    }
+    if (positions.length) frame = requestAnimationFrame(draw);
+  }
+  function update(e) {
+    if (
+      e.pointerType !== "mouse" ||
+      e.target.closest?.("input,select,textarea") ||
+      e.clientX >= document.documentElement.clientWidth
+    )
+      return hide();
+    if (pointer.parentNode !== (modal.open ? modal : document.body))
+      (modal.open ? modal : document.body).append(pointer);
     const x = e.clientX,
       y = e.clientY,
       t = performance.now();
-    if (!last || t - last.t > 120) last = { x, y, t };
-    const n = Math.max(
-      1,
-      Math.min(50, Math.ceil(Math.hypot(last.x - x, last.y - y) / step)),
-    );
-    for (let i = 1; i <= n; i++)
-      for (let j = 0; j < 5; j++) {
-        const snap = (v) =>
-          step * Math.round((v + (Math.random() - 0.5) * step * 4) / step);
-        points.push({
-          x: snap(last.x + ((x - last.x) * i) / n),
-          y: snap(last.y + ((y - last.y) * i) / n),
-          t,
-          r: Math.random(),
+    pointer.hidden = false;
+    document.documentElement.classList.add("aim");
+    head.style.transform = "translate3d(" + x + "px," + y + "px,0)";
+    if (last && !still && t - last.t < 95) {
+      const dist = Math.hypot(x - last.x, y - last.y),
+        n = Math.min(dots.length, Math.ceil(dist / 4));
+      for (let i = 0; i < n; i++)
+        positions.push({
+          x: last.x + ((x - last.x) * i) / n,
+          y: last.y + ((y - last.y) * i) / n,
+          t: last.t + ((t - last.t) * i) / n,
         });
-      }
-    points = points.slice(-650);
+      positions = positions.slice(-dots.length);
+      if (!frame) frame = requestAnimationFrame(draw);
+    }
     last = { x, y, t };
-    if (!frame) frame = requestAnimationFrame(tick);
   }
-  function motion() {
-    const b = $("#motion");
-    b.innerHTML = I(paused ? "play" : "pause");
-    b.setAttribute(
-      "aria-label",
-      paused ? "Включить след курсора" : "Отключить след курсора",
-    );
-    points = [];
-    paint();
-  }
-  $("#motion").onclick = () => {
-    paused = !paused;
-    motion();
-  };
-  reduce.onchange = () => {
-    paused = reduce.matches;
-    motion();
-  };
-  window.addEventListener("pointermove", trail, { passive: true });
-  window.addEventListener("resize", resize);
-  resize();
-  motion();
+  hide();
+  window.addEventListener("pointermove", update, { passive: true });
+  window.addEventListener("pointerdown", (e) => {
+    update(e);
+    head.classList.add("pressed");
+  });
+  window.addEventListener("pointerup", () => head.classList.remove("pressed"));
+  window.addEventListener("blur", hide);
+  document.documentElement.addEventListener("pointerleave", hide);
+  modal.addEventListener("close", hide);
 }
+setupCursor();
