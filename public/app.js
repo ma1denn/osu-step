@@ -70,22 +70,9 @@ let maps = [],
 const packs = new Map();
 const library = () => location.hash === "#library";
 function build() {
-  top = normalize(account.scores || read("import") || [], maps);
-  source = account.username
-    ? "Топ " + account.username
-    : top.length
-      ? "Импортированные скоры"
-      : "Демопрофиль";
-  if (!top.length) {
-    source = "Демопрофиль";
-    top = normalize(
-      [2036365, 263614, 1028954, 352564, 1896894].map((beatmap_id) => ({
-        beatmap_id,
-      })),
-      maps,
-    );
-  }
-  key = "library-" + (account.uid || "local");
+  top = normalize(account.scores || [], maps);
+  source = "Топ " + account.username;
+  key = "library-" + account.uid;
   saved = (read(key) || [])
     .map((id) => maps.find((m) => m.id === id))
     .filter(Boolean);
@@ -132,6 +119,7 @@ function toggle(m) {
 }
 const current = () => detail || list[idx];
 function render() {
+  if (!account.uid) return;
   stop();
   document.body.classList.toggle("discover", !library());
   document.body.style.removeProperty("--ambience");
@@ -139,6 +127,12 @@ function render() {
   for (const el of document.querySelectorAll("nav a"))
     el.classList.toggle("active", el.id === (library() ? "library" : "feed"));
   if (library() && !detail) return renderLibrary();
+  if (!top.length && !detail) {
+    main.innerHTML =
+      '<section class="empty"><h1>Пока нет топ-скоров</h1><p>Сыграй ранкнутую карту в osu!standard. Затем войди снова, чтобы обновить результаты.</p><button id="emptyProfile">Открыть профиль</button></section>';
+    $("#emptyProfile").onclick = profile;
+    return;
+  }
   const m = current();
   main.innerHTML = `<div class="row heading"><div><h1>${detail ? "Из библиотеки" : "Для тебя"}</h1><button class="source" id="source">${esc(source)} · ${top.length} ${top.length === 1 ? "скор" : "в топе"}</button></div>
  <button id="options">${detail ? I("back") + "К списку" : I("filter") + "Фильтры" + (Object.keys(filters).length ? " •" : "")}</button></div>`;
@@ -332,18 +326,10 @@ function profile() {
   show(
     "Профиль",
     `<p>${esc(source)} · ${top.length} результатов · osu!standard</p>
- ${account.uid ? '<button id="logout">Выйти</button>' : account.enabled ? '<a class="btn primary" href="/login">Войти через osu!</a>' : "<p>Для входа через osu! укажи OSU_CLIENT_ID и OSU_CLIENT_SECRET в .env и перезапусти сервер. До подключения можно импортировать топ в JSON.</p>"}
- ${!account.uid ? '<button id="import">Импорт топ-скоров (.json)</button>' + (read("import") ? '<button id="demo">Вернуть демопрофиль</button>' : "") : ""}
+ <button id="logout">Выйти</button>
  <p>В каталоге сейчас ${maps.length.toLocaleString("ru")} сложностей. Библиотека хранится в этом браузере.</p><button id="attach">Подключить файлы .osz</button>${folderButton}`,
   );
   connect();
-  if ($("#import")) $("#import").onclick = () => $("#scores").click();
-  if ($("#demo"))
-    $("#demo").onclick = () => {
-      localStorage.removeItem("import");
-      modal.close();
-      build();
-    };
   if ($("#logout"))
     $("#logout").onclick = async () => {
       await fetch("/logout", { method: "POST" });
@@ -351,23 +337,6 @@ function profile() {
     };
 }
 $("#profile").onclick = profile;
-$("#scores").onchange = async (e) => {
-  try {
-    const scores = JSON.parse(await e.target.files[0].text());
-    if (!Array.isArray(scores) || !normalize(scores, maps).length)
-      throw Error();
-    write("import", scores.slice(0, 100));
-    modal.close();
-    build();
-    toast("Рекомендации обновлены");
-  } catch {
-    show(
-      "Не удалось прочитать топ",
-      "<p>Выбери массив результатов osu! API v2 с полями beatmap и beatmapset или массив объектов с beatmap_id из каталога.</p>",
-    );
-  }
-  e.target.value = "";
-};
 function renderLibrary() {
   main.innerHTML = `<div class="row heading"><h1>Библиотека</h1><div class="actions">${folderButton}<button id="attach">Добавить .osz</button><button class="primary" id="zip" ${saved.length ? "" : "disabled"}>${I("download")}Скачать ZIP</button></div></div>
  ${saved.length ? `<p>Файлы на устройстве · ${saved.filter((m) => packs.has(m.set)).length} из ${saved.length}. Для остальных карт в ZIP будут ссылки.</p>` : '<section class="empty"><h2>Пока нет сохранённых карт</h2><a href="#feed" class="btn primary">Перейти в ленту</a></section>'}
@@ -427,7 +396,7 @@ async function download() {
         type: "application/zip",
       }),
     );
-    a.download = "sidestep.zip";
+    a.download = "osu!step.zip";
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 30000);
   } catch (e) {
@@ -623,11 +592,14 @@ function expand(q = "") {
   });
 }
 async function init() {
-  const [sets, p] = await Promise.all([
-    fetch("/maps.json").then((r) => r.json()),
-    fetch("/profile").then((r) => r.json()),
-  ]);
+  const p = await fetch("/profile").then((r) => r.json());
   account = p;
+  if (!p.uid) {
+    landing();
+    return;
+  }
+  document.body.classList.remove("guest");
+  const sets = await fetch("/maps.json").then((r) => r.json());
   maps = unpack(sets);
   for (const m of read("library-" + (p.uid || "local") + "-extra") || [])
     if (!maps.some((x) => x.id === m.id) && Number.isSafeInteger(m.set))
@@ -637,8 +609,205 @@ async function init() {
     toast("Вход не удался. Проверь настройки osu!");
     history.replaceState(null, "", "/");
   }
-  setTimeout(() => expand(), 1600);
+  if (top.length) setTimeout(() => expand(), 1600);
 }
 init().catch(
   () => (main.textContent = "Не удалось загрузить каталог. Обнови страницу."),
 );
+
+function landing() {
+  document.body.className = "guest";
+  $(".brand").href = "/";
+  main.innerHTML = `<canvas aria-hidden="true"></canvas>
+  <div class="intro">
+  <h1>Карты в твоём ритме</h1>
+  <p>osu!step найдёт карты osu! по твоим лучшим скорам. <br>Учтём темп, сложность и стиль игры.</p>
+  <div class="entry"><a class="signin" href="/login">Войти через osu! <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg></a>
+  <button id="about">Как это работает?</button></div></div>
+  <button id="motion" class="circle" aria-label="Остановить анимацию"></button>`;
+  $("#about").onclick = () =>
+    show(
+      "Как работает osu!step",
+      `<p>После входа через osu! мы получаем до 100 твоих лучших результатов в osu!standard.</p><p>Сравниваем карты по звёздам, BPM, длине, плотности объектов, AR, OD и CS. Для каждой рекомендации можно посмотреть ближайшую карту из твоего топа.</p><p>Листай карты и сохраняй понравившиеся в библиотеку этого браузера.</p>`,
+    );
+  if (location.search.includes("error=")) {
+    show(
+      "Не удалось войти",
+      location.search.includes("setup")
+        ? "<p>Укажи Client ID и Client Secret приложения osu! в локальном файле .env, затем повтори вход.</p>"
+        : "<p>Проверь, разрешён ли доступ на osu! и совпадает ли Callback URL с http://127.0.0.1:4173/callback. Затем повтори вход.</p>",
+    );
+    history.replaceState(null, "", "/");
+  }
+  ascii();
+}
+
+// Static glyphs are rasterized on resize. Only the moving trail is redrawn.
+function ascii() {
+  const canvas = $("canvas"),
+    ctx = canvas.getContext("2d"),
+    base = document.createElement("canvas"),
+    g = base.getContext("2d");
+  const reduce = matchMedia("(prefers-reduced-motion: reduce)");
+  let w,
+    h,
+    pixel,
+    step,
+    paused = reduce.matches,
+    frame = 0,
+    last,
+    points = [];
+  const hash = (x, y) => {
+    const a = Math.sin(x * 12.98 + y * 78.23) * 43758;
+    return a - Math.floor(a);
+  };
+  const chars = "..:;=+*x#%@";
+  function resize() {
+    w = innerWidth;
+    h = innerHeight;
+    pixel = Math.min(devicePixelRatio, 2);
+    step = w < 650 ? 7 : 9;
+    for (const c of [canvas, base]) {
+      c.width = w * pixel;
+      c.height = h * pixel;
+    }
+    g.scale(pixel, pixel);
+    g.textAlign = "center";
+    g.textBaseline = "middle";
+    g.font = "bold " + (step + 1) + "px monospace";
+    const mobile = w < 680;
+    for (let y = 0; y < h; y += step)
+      for (let x = 0; x < w; x += step) {
+        const u = x / w,
+          v = y / h,
+          r = hash(x, y);
+        const wave =
+          0.82 +
+          0.098 * Math.sin(u * 6.4 - 1.6) +
+          0.05 * Math.sin(u * 11 + 1.5);
+        const z = v - wave + 0.026 * Math.sin(16 * u + v * 15);
+        const ridge = Math.sin(58 * z + 6 * Math.cos(6 * u + z * 4));
+        const body = Math.exp(
+          -Math.pow(z / (0.11 + 0.06 * Math.cos(10 * u)), 2),
+        );
+        const mist = 0.28 * Math.exp(-Math.pow((z - 0.13) / 0.24, 2));
+        const d = (body * (0.59 + 0.24 * ridge) + mist) * (0.52 + 0.65 * r);
+        if (d < 0.055 || v < 0.51) continue;
+        g.fillStyle =
+          u + 0.13 * ridge > 0.68
+            ? "#9663fa"
+            : u + 0.12 * ridge < 0.24
+              ? "#fe7096"
+              : "#fa3987";
+        g.globalAlpha = Math.min(0.99, d * 1.3);
+        g.fillText(chars[Math.min(chars.length - 1, Math.floor(d * 10))], x, y);
+      }
+    g.globalAlpha = 1;
+    const rad = Math.min(mobile ? 24 : 44, w * 0.037 + 9, h * 0.054);
+    function circle(x, y, n, color) {
+      g.save();
+      g.translate(w * x, h * y);
+      for (const [size, alpha] of [
+        [1.38, 0.45],
+        [1, 1],
+        [0.89, 1],
+      ]) {
+        g.beginPath();
+        g.arc(0, 0, rad * size, 0, Math.PI * 2);
+        g.globalAlpha = alpha;
+        g.strokeStyle = color;
+        g.lineWidth = size === 1 ? 2 : 1;
+        g.stroke();
+        if (size === 1) {
+          g.fillStyle = "#fff";
+          g.fill();
+        }
+        if (size === 0.89) {
+          g.fillStyle = color;
+          g.fill();
+        }
+      }
+      g.fillStyle = "#fff";
+      g.font = "500 " + rad + "px -apple-system, sans-serif";
+      g.fillText(n, 0, 1);
+      g.restore();
+    }
+    circle(0.13, 0.695, "1", "#ff639c");
+    circle(0.43, 0.84, "2", "#ee519c");
+    circle(0.82, 0.66, "3", "#a475f4");
+    paint();
+  }
+  function paint() {
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.globalAlpha = 1;
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(base, 0, 0);
+  }
+  function tick(t) {
+    frame = 0;
+    paint();
+    if (paused) return;
+    ctx.scale(pixel, pixel);
+    ctx.textAlign = "center";
+    ctx.font = "bold " + (step + 3) + "px monospace";
+    points = points.filter((p) => t - p.t < 770);
+    for (const p of points) {
+      const age = Math.max(0, (t - p.t) / 770);
+      ctx.fillStyle = p.r > 0.68 ? "#8351f9" : "#ff247f";
+      ctx.globalAlpha = (1 - age) ** 1.5;
+      ctx.fillText(
+        chars[Math.floor((1 - age) * 8 + p.r * 2)],
+        p.x,
+        p.y - age * age * 32,
+      );
+    }
+    if (points.length) frame = requestAnimationFrame(tick);
+  }
+  function trail(e) {
+    if (paused || modal.open) return;
+    const x = e.clientX,
+      y = e.clientY,
+      t = performance.now();
+    if (!last || t - last.t > 120) last = { x, y, t };
+    const n = Math.max(
+      1,
+      Math.min(50, Math.ceil(Math.hypot(last.x - x, last.y - y) / step)),
+    );
+    for (let i = 1; i <= n; i++)
+      for (let j = 0; j < 5; j++) {
+        const snap = (v) =>
+          step * Math.round((v + (Math.random() - 0.5) * step * 4) / step);
+        points.push({
+          x: snap(last.x + ((x - last.x) * i) / n),
+          y: snap(last.y + ((y - last.y) * i) / n),
+          t,
+          r: Math.random(),
+        });
+      }
+    points = points.slice(-650);
+    last = { x, y, t };
+    if (!frame) frame = requestAnimationFrame(tick);
+  }
+  function motion() {
+    const b = $("#motion");
+    b.innerHTML = I(paused ? "play" : "pause");
+    b.setAttribute(
+      "aria-label",
+      paused ? "Включить след курсора" : "Отключить след курсора",
+    );
+    points = [];
+    paint();
+  }
+  $("#motion").onclick = () => {
+    paused = !paused;
+    motion();
+  };
+  reduce.onchange = () => {
+    paused = reduce.matches;
+    motion();
+  };
+  window.addEventListener("pointermove", trail, { passive: true });
+  window.addEventListener("resize", resize);
+  resize();
+  motion();
+}

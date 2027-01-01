@@ -3,14 +3,14 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
-    <meta name="theme-color" content="#101016" />
-    <title>Sidestep — подбор карт osu!</title>
+    <meta name="theme-color" content="#fff" />
+    <title>osu!step — подбор карт osu!</title>
     <link rel="preconnect" href="https://assets.ppy.sh" />
     <link rel="stylesheet" href="style.css" />
     <script src="fflate.js" defer></script>
     <script type="module" src="app.js"></script>
   </head>
-  <body>
+  <body class="guest">
     <a class="skip" href="#main">К картам</a>
     <header>
       <div class="wrap">
@@ -20,7 +20,7 @@
               fill="currentColor"
               d="M1 3h10l9 13-9 13H1l9-13zm15 0h10l9 13-9 13H16l9-13z"
             /></svg
-          >sidestep</a
+          >osu!step</a
         >
         <nav>
           <a href="#feed" id="feed"><i data-i="feed"></i>Лента</a
@@ -34,12 +34,7 @@
     <main id="main" tabindex="-1">Загружаем карты…</main>
     <dialog id="modal"></dialog>
     <div id="toast" role="status" aria-live="polite"></div>
-    <input type="file" id="files" multiple accept=".osz" hidden /><input
-      type="file"
-      id="scores"
-      accept=".json"
-      hidden
-    />
+    <input type="file" id="files" multiple accept=".osz" hidden />
     <input type="file" id="songs" webkitdirectory multiple hidden />
   </body>
 </html>

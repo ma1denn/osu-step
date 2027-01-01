@@ -946,3 +946,289 @@ aside {
     font-size: 27px;
   }
 }
+
+.guest {
+  background: #fff;
+  color: #161517;
+  color-scheme: light;
+  padding: 0;
+  min-height: 100svh;
+}
+.guest header {
+  border: 0;
+  background: transparent;
+  position: relative;
+  z-index: 2;
+}
+.guest .wrap {
+  width: 93%;
+  height: 88px;
+}
+.guest .brand {
+  font-size: 27px;
+  font-weight: 750;
+  letter-spacing: -1.45px;
+  font-style: normal;
+}
+.guest .brand svg {
+  color: #ff5394;
+  width: 32px;
+}
+.guest nav,
+.guest #profile {
+  display: none;
+}
+.guest main {
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  display: block;
+}
+.guest canvas {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100vh;
+  pointer-events: none;
+  z-index: -1;
+}
+.intro {
+  text-align: center;
+  padding: clamp(34px, calc(28svh - 88px), 270px) 15px 0;
+}
+.intro h1 {
+  font-size: clamp(46px, 6.1vw, 104px);
+  font-weight: 550;
+  letter-spacing: -0.063em;
+  line-height: 1.04;
+  text-wrap: balance;
+}
+.intro p {
+  font-size: clamp(16px, 1.52vw, 24px);
+  letter-spacing: -0.019em;
+  line-height: 1.42;
+  margin: 24px auto 30px;
+  color: #565258;
+  text-wrap: balance;
+}
+.entry {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+}
+.entry > * {
+  font-size: 16px;
+  letter-spacing: -0.02em;
+  height: 51px;
+  border-radius: 32px;
+  padding: 0 23px;
+  font-weight: 550;
+}
+.signin {
+  background: #171619;
+  color: white;
+}
+.signin:hover {
+  background: #353438;
+}
+#about,
+#motion {
+  background: #f3f2f4;
+  color: #16151a;
+  border: none;
+}
+#about:hover,
+#motion:hover {
+  background: #e8e6e9;
+}
+#motion {
+  position: fixed;
+  right: 26px;
+  bottom: 25px;
+  border: 1px solid #0001;
+  background: #ffffffdf;
+}
+.guest dialog {
+  background: white;
+  color: #171618;
+  border-color: #eee;
+  box-shadow: 0 12px 70px #17131b1a;
+}
+.guest dialog p {
+  color: #545157;
+}
+.guest dialog .circle {
+  background: #f3f3f3;
+  border: 0;
+}
+.guest dialog::backdrop {
+  background: #19131a40;
+}
+@media (max-width: 680px) {
+  .guest .wrap {
+    height: 66px;
+    width: 90%;
+  }
+  .guest .brand {
+    font-size: 23px;
+  }
+  .intro {
+    padding-top: calc(21svh - 66px);
+  }
+  .intro h1 {
+    font-size: clamp(44px, 12vw, 62px);
+  }
+  .intro p {
+    max-width: 370px;
+    margin: 18px auto 22px;
+  }
+  .intro p br {
+    display: none;
+  }
+  .entry {
+    gap: 7px;
+  }
+  .entry > * {
+    font-size: 14px;
+    padding: 0 14px;
+    height: 46px;
+  }
+  #motion {
+    right: 12px;
+    bottom: 12px;
+  }
+}
+@media (max-height: 650px) {
+  .intro {
+    padding-top: 5vh;
+  }
+  .intro p {
+    margin: 14px auto;
+  }
+  .intro h1 {
+    font-size: 42px;
+  }
+}
+:root {
+  color-scheme: light;
+  --panel: #f6f5f6;
+  --line: #e8e6e9;
+  --muted: #6d6871;
+  --pink: #cc2166;
+}
+body:not(.guest) {
+  background: #fff;
+  color: #19181c;
+}
+body:not(.guest):before {
+  opacity: 0.035;
+}
+header,
+nav {
+  background: #fff;
+  border-color: #eeecef;
+}
+.brand {
+  font-style: normal;
+  letter-spacing: -1.45px;
+  font-size: 27px;
+}
+.brand svg {
+  color: #ff5394;
+  width: 32px;
+}
+#profile b,
+.cover {
+  color: white;
+}
+#count,
+.source,
+kbd,
+.circle:not(.tools *),
+.upcoming .circle {
+  background: #f5f4f6;
+  color: #423e47;
+  border-color: #eceaed;
+}
+button:hover,
+.btn:hover,
+.source:hover,
+.circle:not(.tools *):hover,
+.queue button:hover {
+  background: #edecef;
+  color: #19181c;
+}
+#options,
+#save,
+.btn,
+dialog button,
+.heading button {
+  border-radius: 28px;
+}
+.primary,
+.primary:hover {
+  color: white;
+  background: #171619;
+}
+.primary:hover {
+  background: #343137;
+}
+.saved {
+  background: #fff0f7;
+  color: #b11964;
+}
+article,
+aside,
+dialog {
+  background: white;
+  border-color: #e8e6ea;
+  box-shadow: 0 6px 25px #25122108;
+}
+.railfoot {
+  border-color: var(--line);
+}
+.queue small,
+.numbers,
+.railfoot {
+  color: #716b76;
+}
+.numbers strong {
+  color: #af5d01;
+}
+dialog {
+  color: #171619;
+}
+input,
+select {
+  background: #faf9fb;
+  color: #171619;
+}
+label {
+  color: #514e55;
+}
+dialog::backdrop {
+  background: #19131a40;
+}
+#toast:not(:empty) {
+  background: #1d1b20;
+  color: white;
+}
+@media (max-width: 1000px) {
+  aside {
+    background: none;
+    box-shadow: none;
+  }
+  .queue button {
+    background: #f7f6f8;
+  }
+}
+@media (max-width: 355px) {
+  .entry > * {
+    font-size: 13px;
+    padding: 0 10px;
+  }
+  .entry {
+    gap: 4px;
+  }
+}

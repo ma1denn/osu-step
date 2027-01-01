@@ -2,15 +2,22 @@ import { catalog } from "./catalog.mjs";
 import http from "node:http";
 import { readFile } from "node:fs/promises";
 import { randomBytes } from "node:crypto";
-const {
-  OSU_CLIENT_ID: client_id,
-  OSU_CLIENT_SECRET: client_secret,
-  PORT = 4173,
-} = process.env;
+import { parseEnv } from "node:util";
+const PORT = process.env.PORT || 4173;
+async function credentials() {
+  let env = {};
+  try {
+    env = parseEnv(await readFile(new URL(".env", import.meta.url), "utf8"));
+  } catch (e) {
+    if (e.code !== "ENOENT") throw e;
+  }
+  const client_id = env.OSU_CLIENT_ID || process.env.OSU_CLIENT_ID;
+  const client_secret = env.OSU_CLIENT_SECRET || process.env.OSU_CLIENT_SECRET;
+  return { client_id, client_secret, enabled: !!(client_id && client_secret) };
+}
 const origin = "http://127.0.0.1:" + PORT,
   redirect_uri = origin + "/callback";
-const enabled = !!(client_id && client_secret),
-  sessions = new Map();
+const sessions = new Map();
 const id = () => randomBytes(32).toString("hex");
 setInterval(() => {
   for (const [k, v] of sessions) if (v.until < Date.now()) sessions.delete(k);
@@ -20,7 +27,7 @@ async function api(path, token) {
     signal: AbortSignal.timeout(15000),
     headers: {
       Accept: "application/json",
-      "User-Agent": "Sidestep/1.0",
+      "User-Agent": "osu!step/1.0",
       Authorization: "Bearer " + token,
     },
   });
@@ -47,6 +54,14 @@ export const server = http.createServer(async (req, res) => {
     "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' https://assets.ppy.sh; media-src blob:; frame-ancestors 'none'; base-uri 'none'",
   );
   try {
+    const { enabled, client_id, client_secret } = [
+      "/login",
+      "/callback",
+      "/profile",
+    ].includes(path)
+      ? await credentials()
+      : {};
+    if (path === "/login" && !enabled) return go("/?error=setup");
     if (path === "/login" && enabled) {
       const k = id(),
         state = id();
@@ -116,14 +131,12 @@ export const server = http.createServer(async (req, res) => {
       }
     }
     if (path === "/profile")
-      return res
-        .writeHead(200, { "Content-Type": "application/json" })
-        .end(
-          JSON.stringify({
-            enabled,
-            ...(session?.uid && session.until > Date.now() ? session : {}),
-          }),
-        );
+      return res.writeHead(200, { "Content-Type": "application/json" }).end(
+        JSON.stringify({
+          enabled,
+          ...(session?.uid && session.until > Date.now() ? session : {}),
+        }),
+      );
     const file = path === "/" ? "index.html" : path.slice(1);
     if (
       ![

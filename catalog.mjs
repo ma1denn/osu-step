@@ -19,7 +19,7 @@ export async function catalog(params) {
   });
   const r = await fetch(url, {
     headers: {
-      "User-Agent": "Sidestep/1.0 (local osu beatmap recommendations)",
+      "User-Agent": "osu!step/1.0 (local osu beatmap recommendations)",
     },
     signal: AbortSignal.timeout(15000),
   });
