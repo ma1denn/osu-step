@@ -70,7 +70,7 @@ button:active,
   transform: scale(0.97);
 }
 :focus-visible {
-  outline: 3px solid #ffc4db;
+  outline: 2px solid #454c70;
   outline-offset: 3px;
 }
 button:disabled {
@@ -653,8 +653,8 @@ main {
   height: 7px;
   width: 7px;
   border-radius: 50%;
-  background: #ff84b4;
-  box-shadow: 0 0 9px #ff649a88;
+  background: #636c98;
+  box-shadow: 0 0 9px #555b8838;
 }
 .source:hover {
   background: #ffffff18;
@@ -1175,8 +1175,8 @@ dialog button,
   background: #343137;
 }
 .saved {
-  background: #fff0f7;
-  color: #b11964;
+  background: #d6d9e8;
+  color: #393e64;
 }
 article,
 aside,
@@ -1336,7 +1336,7 @@ body:not(.guest) {
   --muted: #44465a;
   --panel: #c3c6d4;
   --line: #39374b21;
-  --pink: #80385e;
+  --pink: #414970;
 }
 body:not(.guest):before {
   opacity: 0.13;
@@ -1707,3 +1707,7 @@ article .bottom {
     padding: 0 8px;
   }
 }
+
+.cover :focus-visible {outline-color: #e0e6ff;}
+main:focus-visible {outline: none;}
+#profile b {background: #737c9d;}
